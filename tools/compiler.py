@@ -14,15 +14,14 @@ RESERVED = set(dir(builtins)) | {
 
 class SafeFunctionObfuscator(ast.NodeTransformer):
     def visit_FunctionDef(self, node: ast.FunctionDef):
-        local_names = set()
-        for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
-            local_names.add(arg.arg)
+        # Исключаем аргументы функции из переименования, чтобы не ломать вызовы вида func(pressed=True)
+        arg_names = {a.arg for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs}
         if node.args.vararg:
-            local_names.add(node.args.vararg.arg)
+            arg_names.add(node.args.vararg.arg)
         if node.args.kwarg:
-            local_names.add(node.args.kwarg.arg)
+            arg_names.add(node.args.kwarg.arg)
 
-        forbidden = set(RESERVED)
+        forbidden = set(RESERVED) | arg_names
         for child in ast.walk(node):
             if isinstance(child, (ast.Global, ast.Nonlocal)):
                 forbidden.update(child.names)
@@ -33,6 +32,7 @@ class SafeFunctionObfuscator(ast.NodeTransformer):
                     elif isinstance(sub, ast.arg):
                         forbidden.add(sub.arg)
 
+        local_names = set()
         for child in ast.walk(node):
             if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
                 if child.id not in forbidden and not child.id.startswith("__"):
@@ -41,16 +41,7 @@ class SafeFunctionObfuscator(ast.NodeTransformer):
         mapping = {
             name: f"_O0{i}lI{random.randint(10, 99)}"
             for i, name in enumerate(local_names, 1)
-            if name not in forbidden
         }
-
-        for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
-            if arg.arg in mapping:
-                arg.arg = mapping[arg.arg]
-        if node.args.vararg and node.args.vararg.arg in mapping:
-            node.args.vararg.arg = mapping[node.args.vararg.arg]
-        if node.args.kwarg and node.args.kwarg.arg in mapping:
-            node.args.kwarg.arg = mapping[node.args.kwarg.arg]
 
         for child in ast.walk(node):
             if isinstance(child, ast.Name) and child.id in mapping:
@@ -59,6 +50,7 @@ class SafeFunctionObfuscator(ast.NodeTransformer):
                 child.name = mapping[child.name]
 
         return node
+
 
 def obfuscate_file(src_file: Path, dst_file: Path):
     source = src_file.read_text(encoding="utf-8")
