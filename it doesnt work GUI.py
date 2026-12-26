@@ -1,4 +1,3 @@
-# GUI.py -> компилируется в main.epp
 from tkinter import *
 from pathlib import Path
 import sys
